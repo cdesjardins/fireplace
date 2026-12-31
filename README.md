@@ -133,7 +133,7 @@ The visitors are lit with the same lights, and the ring of stones shades their l
 
 Do one of the following:
 
-- Right-click `build\Fireplace.scr` and choose **Install**. Windows then opens Screen Saver Settings with Fireplace selected.
+- Right-click `Fireplace.scr` (in `build\`, or from a release zip) and choose **Install**. Windows then opens Screen Saver Settings with Fireplace selected.
 - Copy `Fireplace.scr` to `C:\Windows\System32`, then choose **Fireplace** in Screen Saver Settings.
 
 **Settings...** in that dialog opens the Fireplace options:
@@ -229,3 +229,10 @@ Loading a visitor's model takes 90–120 ms on a background thread. In the bench
 - **The volume knob during the real screensaver** has not been checked with music playing. Windows can briefly take focus to show its volume pop-up. The screensaver allows for that for 3 seconds after a volume key and takes the focus back. Whether that holds on your system needs checking with the installed screensaver.
 
 The preview in Screen Saver Settings (`/p`) has been tested with a stand-in parent window. It draws the fire within half a second and exits when the dialog closes.
+
+## Licence
+
+The code is under the MIT licence (see `LICENSE`). The assets in `assets\` keep their own licences, which also cover the copies built into `Fireplace.scr`:
+
+- The visitors are Microsoft Rocketbox avatars, under the MIT licence: `assets\LICENSE-Rocketbox.txt`.
+- The models and materials of the scene are from Poly Haven, in the public domain (CC0): `assets\LICENSE-props.txt` and `assets\LICENSE-room.txt`.
