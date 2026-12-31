@@ -1,0 +1,24 @@
+room.pak is built by tools/room.py. Everything in it is in the public domain
+(CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/), so no credit
+is required. It is listed here anyway, with thanks.
+
+Photo-scanned materials from Poly Haven (https://polyhaven.com), CC0. The
+colour, normal, roughness and ambient occlusion maps are resized, packed
+into fewer images and re-encoded as JPEG:
+
+    grass       Forest Ground 01         https://polyhaven.com/a/forrest_ground_01
+                Rob Tuytel
+    earth       Forest Ground 04         https://polyhaven.com/a/forest_ground_04
+                Rob Tuytel, Rico Cilliers
+    burnt       Burned Ground 01         https://polyhaven.com/a/burned_ground_01
+                Rob Tuytel
+    pebbles     Dry River Pebbles        https://polyhaven.com/a/dry_river_pebbles
+                Amal Kumar
+    rock_dark   Lichen Rock              https://polyhaven.com/a/lichen_rock
+                Rico Cilliers
+    rock_pale   Rock Boulder Dry         https://polyhaven.com/a/rock_boulder_dry
+                Dimitrios Savva, Rico Cilliers
+    oak_bark    Bark Brown 02            https://polyhaven.com/a/bark_brown_02
+                Rob Tuytel
+    pine_bark   Pine Bark                https://polyhaven.com/a/pine_bark
+                Dimitrios Savva

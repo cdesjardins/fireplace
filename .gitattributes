@@ -1,0 +1,6 @@
+* text=auto
+*.cmd text eol=crlf
+*.rc text eol=crlf
+*.png binary
+*.pak binary
+*.jpg binary

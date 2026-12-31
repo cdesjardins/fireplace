@@ -1,0 +1,25 @@
+props.pak is built by tools/props.py. Everything in it is in the public domain
+(CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/), so no credit
+is required. It is listed here anyway, with thanks.
+
+Photo-scanned 3D models from Poly Haven (https://polyhaven.com), CC0. Each
+mesh is re-centred and repacked; its colour, normal, roughness and ambient
+occlusion maps are resized, packed into fewer images and re-encoded as JPEG:
+
+    stump        Tree Stump 01              https://polyhaven.com/a/tree_stump_01
+                 Rob Tuytel
+    trunk        Dead Tree Trunk            https://polyhaven.com/a/dead_tree_trunk
+                 Rob Tuytel
+    rocks        Rock Moss Set 01           https://polyhaven.com/a/rock_moss_set_01
+                 Kless Gyzen
+    ferns        Fern 02                    https://polyhaven.com/a/fern_02
+                 Rob Tuytel (scanning), Rico Cilliers (modelling)
+    branches     Dry Branches Medium 01     https://polyhaven.com/a/dry_branches_medium_01
+                 Rico Cilliers
+
+The spruces are grown by props.py itself. Their bark and the photographed
+sprays of needles on their branches are the textures of a Poly Haven model,
+CC0; the sprays are tinted from a fir's green to a spruce's:
+
+    spruce       Fir Tree 01                https://polyhaven.com/a/fir_tree_01
+                 Rob Tuytel (photography), Rico Cilliers (modelling)

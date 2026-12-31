@@ -1,0 +1,36 @@
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "fireplace.manifest"
+
+// The visitors (tools/people.py bakes it; build.cmd puts assets\ on the include path).
+IDR_PEOPLE RCDATA "people.pak"
+// The ground, the ring's stones and the bark of the logs (tools/room.py bakes it).
+IDR_ROOM RCDATA "room.pak"
+// 3D props (tools/props.py bakes it).
+IDR_PROPS RCDATA "props.pak"
+
+STRINGTABLE
+BEGIN
+    IDS_DESCRIPTION "Fireplace"
+END
+
+IDD_CONFIG DIALOGEX 0, 0, 272, 148
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Fireplace Settings"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "Render quality:", IDC_STATIC, 12, 14, 84, 10
+    COMBOBOX        IDC_QUALITY, 100, 12, 160, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Frame rate:", IDC_STATIC, 12, 32, 84, 10
+    COMBOBOX        IDC_FPS, 100, 30, 160, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Someone tends the fire:", IDC_STATIC, 12, 50, 84, 10
+    COMBOBOX        IDC_VISITS, 100, 48, 160, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "A day and a night take:", IDC_STATIC, 12, 68, 84, 10
+    COMBOBOX        IDC_DAY, 100, 66, 160, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX    "Cheeky visitors (rude jokes, underwear)", IDC_CHEEKY, 100, 86, 160, 12, WS_TABSTOP
+    LTEXT           "No sound of its own: play music behind it. The volume keys work while it runs.", IDC_STATIC, 100, 104, 160, 18
+    DEFPUSHBUTTON   "OK", IDOK, 156, 126, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 210, 126, 50, 14
+END
