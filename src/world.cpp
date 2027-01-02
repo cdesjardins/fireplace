@@ -910,20 +910,21 @@ static vec3 from_celestial(const vec3 cel[3], float ra, float dec)
 }
 
 /*
- * The sky at w's time of day. One season (the sun's declination is fixed),
- * solar time (noon is when the sun is due south), and the moon on the
- * ecliptic, its phase from the day number. x is north, y up and z east, so
- * the celestial pole stands SKY_LATITUDE up over the north.
+ * The sky at day_time (0..1 from midnight) on day day_number. One season
+ * (the sun's declination is fixed), solar time (noon is when the sun is due
+ * south), and the moon on the ecliptic, its phase from the day number. x is
+ * north, y up and z east, so the celestial pole stands SKY_LATITUDE up over
+ * the north.
  */
-static void sky_now(const world* w, sky_state* s)
+static void sky_at(double day_time, double day_number, sky_state* s)
 {
     float lat = SKY_LATITUDE * PI_F / 180.0f;
     float dec = SUN_DECLINATION * PI_F / 180.0f;
     // Late summer: past the solstice, the sun's longitude beyond 90 degrees.
     float sun_lon = PI_F - asinf(sinf(dec) / sinf(OBLIQUITY));
     float sun_ra = atan2f(sinf(sun_lon) * cosf(OBLIQUITY), cosf(sun_lon));
-    float lst = sun_ra + (float)((w->day_time - 0.5) * TWO_PI_F);
-    double phase = fmod((w->day_number + w->day_time - NEW_MOON_DAY) / SYNODIC_MONTH, 1.0);
+    float lst = sun_ra + (float)((day_time - 0.5) * TWO_PI_F);
+    double phase = fmod((day_number + day_time - NEW_MOON_DAY) / SYNODIC_MONTH, 1.0);
     float moon_lon;
     float moon_ra;
     float moon_dec;
@@ -941,6 +942,12 @@ static void sky_now(const world* w, sky_state* s)
     s->sun = normalize(from_celestial(s->cel, sun_ra, dec));
     s->moon = normalize(from_celestial(s->cel, moon_ra, moon_dec));
     s->moon_lit = 0.5f * (1.0f - dot(s->sun, s->moon));
+}
+
+/* The sky at w's time of day. */
+static void sky_now(const world* w, sky_state* s)
+{
+    sky_at(w->day_time, w->day_number, s);
 }
 
 /* How long a day and its night take, in seconds. */
@@ -1133,6 +1140,8 @@ void world_init(world* w, const world_config* cfg, uint64_t seed, float stage, d
     w->last_gag = -1;
     w->next_who = -1;
     w->view_force = -1;
+    rng_seed(&w->dog_rng, seed ^ 0xd06d06d06ull);
+    w->next_dogs = rng_range(&w->dog_rng, 90.0f, 600.0f);
 
     // A typical stack: two logs side by side on the ash, one or two across the top.
     count = 4 - (int)(st * 2.2f);
@@ -1605,6 +1614,118 @@ static void visit_step(world* w, float dt)
     }
 }
 
+// --------------------------------------------------------------------- dogs
+
+/* Between the dogs' visits: they come by now and then, not every night hour. */
+static const float DOG_GAP_MIN = 8.0f * 60.0f;
+static const float DOG_GAP_MAX = 25.0f * 60.0f;
+/* Dark enough for them: the sun's direction this far below level (about 6 degrees down). */
+static const float DOG_DARK = -0.10f;
+/* They come only when it will stay dark, and nobody come by, for this long. */
+static const double DOG_STAY = 150.0;
+
+bool world_dark(const world* w)
+{
+    sky_state s;
+
+    sky_now(w, &s);
+    return s.sun.y < DOG_DARK;
+}
+
+/* Whether the dogs may come now: night for a while yet, and no visitor about or due soon. */
+static bool dogs_may_come(const world* w)
+{
+    double later = w->day_time + DOG_STAY / day_period(w);
+    sky_state s;
+
+    sky_at(later - floor(later), w->day_number + floor(later), &s);
+    return world_dark(w) && s.sun.y < DOG_DARK && !w->vis.active && w->next_who < 0 &&
+           w->next_visit - w->time > DOG_STAY;
+}
+
+/* Send the dogs in now, to walk round the props and any log lying out of the fire. */
+static void dogs_start(world* w, int breed_a, int breed_b)
+{
+    dog_obstacle obs[DOG_MAX_OBSTACLES];
+    int n = 0;
+    int i;
+
+    // The fire's ring takes one place of the scene's.
+    for (i = 0; i < w->prop_count && n < DOG_MAX_OBSTACLES - 1; i++)
+    {
+        obs[n] = w->props[i];
+        n++;
+    }
+    for (i = 0; i < w->log_count && n < DOG_MAX_OBSTACLES - 1; i++)
+    {
+        const log_body* l = &w->logs[i];
+        if (off_the_fire(l) && l->mass > 0.03f)
+        {
+            obs[n].a = l->p[0];
+            obs[n].b = l->p[1];
+            obs[n].r = l->radius + 0.02f;
+            n++;
+        }
+    }
+    dog_scene_obstacles(&w->dogs, obs, n);
+    dog_scene_start(&w->dogs, breed_a, breed_b, w->cfg.cheeky, view_half_slope(w), &w->dog_rng);
+}
+
+static void dogs_step(world* w, float dt)
+{
+    if (w->dogs.active)
+    {
+        // A visitor on the way: off they run.
+        if (w->vis.active || w->next_who >= 0)
+        {
+            dog_scene_flee(&w->dogs, &w->dog_rng);
+        }
+        dog_scene_step(&w->dogs, dt, &w->dog_rng);
+        if (!w->dogs.active)
+        {
+            w->next_dogs = w->time + rng_range(&w->dog_rng, DOG_GAP_MIN, DOG_GAP_MAX);
+        }
+    }
+    else if (w->time >= w->next_dogs)
+    {
+        if (dogs_may_come(w))
+        {
+            dogs_start(w, -1, -1);
+        }
+        else
+        {
+            // Not now: look again in a little while, so after dusk they come in their own time.
+            w->next_dogs = w->time + rng_range(&w->dog_rng, 15.0f, 150.0f);
+        }
+    }
+}
+
+bool world_call_dogs(world* w, int breed_a, int breed_b)
+{
+    bool ok = !w->dogs.active && !w->vis.active && w->next_who < 0;
+
+    if (ok)
+    {
+        dogs_start(w, breed_a, breed_b);
+    }
+    return ok;
+}
+
+void world_set_props(world* w, const float feet[][5], int count)
+{
+    int i;
+
+    w->prop_count = 0;
+    for (i = 0; i < count && w->prop_count < DOG_MAX_OBSTACLES; i++)
+    {
+        dog_obstacle* o = &w->props[w->prop_count];
+        o->a = v3(feet[i][0], 0.0f, feet[i][1]);
+        o->b = v3(feet[i][2], 0.0f, feet[i][3]);
+        o->r = feet[i][4];
+        w->prop_count++;
+    }
+}
+
 // --------------------------------------------------------------------- step
 
 void world_step(world* w)
@@ -1619,6 +1740,7 @@ void world_step(world* w)
     }
     sky_step(w, dt);
     visit_step(w, dt);
+    dogs_step(w, dt);
     view_step(w, dt);
     physics_step(w, dt);
     burn_step(w, dt);
@@ -1731,6 +1853,39 @@ void world_sim_constants(const world* w, sim_constants* sc)
     sc->step[2] = (float)n;
 }
 
+/*
+ * Figure g's shadow capsules are caps[first..first + count): a sphere round
+ * them, so the shaders can skip the figure wherever a shadow ray passes
+ * nowhere near, then where they are.
+ */
+static void cap_group(frame_constants* fc, int g, int first, int count)
+{
+    vec3 lo = v3(1e9f, 1e9f, 1e9f);
+    vec3 hi = v3(-1e9f, -1e9f, -1e9f);
+    vec3 c;
+    float r = 0.0f;
+    int i;
+
+    for (i = first * 2; i < (first + count) * 2; i++)
+    {
+        vec3 q = v3(fc->caps[i][0], fc->caps[i][1], fc->caps[i][2]);
+        lo = v3(fminf(lo.x, q.x), fminf(lo.y, q.y), fminf(lo.z, q.z));
+        hi = v3(fmaxf(hi.x, q.x), fmaxf(hi.y, q.y), fmaxf(hi.z, q.z));
+    }
+    c = (lo + hi) * 0.5f;
+    for (i = first * 2; i < (first + count) * 2; i++)
+    {
+        vec3 q = v3(fc->caps[i][0], fc->caps[i][1], fc->caps[i][2]);
+        r = fmaxf(r, length(q - c) + fc->caps[i][3]);
+    }
+    fc->cap_groups[g * 2][0] = c.x;
+    fc->cap_groups[g * 2][1] = c.y;
+    fc->cap_groups[g * 2][2] = c.z;
+    fc->cap_groups[g * 2][3] = r;
+    fc->cap_groups[g * 2 + 1][0] = (float)first;
+    fc->cap_groups[g * 2 + 1][1] = (float)count;
+}
+
 void world_frame_constants(const world* w, frame_constants* fc, float width, float height)
 {
     sky_state s;
@@ -1826,37 +1981,90 @@ void world_frame_constants(const world* w, frame_constants* fc, float width, flo
         fc->logs[i * 3 + 2][2] = (float)(l->species + 4 * l->cut);
         fc->logs[i * 3 + 2][3] = l->radius0;
     }
-    if (w->vis.active)
+    // The figures' shadow capsules: the visitor's, then each dog's, each
+    // figure's together as a group of its own.
     {
-        int n = visitor_shadow_caps(&w->vis, fc->caps);
-        vec3 lo = v3(1e9f, 1e9f, 1e9f);
-        vec3 hi = v3(-1e9f, -1e9f, -1e9f);
-        vec3 c;
-        float r = 0.0f;
-        fc->counts[1] = (float)n;
-        // A sphere round them all, so the shaders can skip the visitor
-        // wherever the shadow ray passes nowhere near.
-        for (i = 0; i < n * 2; i++)
+        int groups = 0;
+        int used = 0;
+        if (w->vis.active)
         {
-            vec3 q = v3(fc->caps[i][0], fc->caps[i][1], fc->caps[i][2]);
-            lo = v3(fminf(lo.x, q.x), fminf(lo.y, q.y), fminf(lo.z, q.z));
-            hi = v3(fmaxf(hi.x, q.x), fmaxf(hi.y, q.y), fmaxf(hi.z, q.z));
+            used = visitor_shadow_caps(&w->vis, fc->caps);
+            cap_group(fc, groups, 0, used);
+            groups++;
         }
-        c = (lo + hi) * 0.5f;
-        for (i = 0; i < n * 2; i++)
+        for (i = 0; w->dogs.active && i < DOG_COUNT; i++)
         {
-            vec3 q = v3(fc->caps[i][0], fc->caps[i][1], fc->caps[i][2]);
-            r = fmaxf(r, length(q - c) + fc->caps[i][3]);
+            const dog* d = &w->dogs.dogs[i];
+            if (d->active && groups < MAX_CAP_GROUPS && used + DOG_CAPS <= MAX_CAPS)
+            {
+                int n = dog_shadow_caps(d, &fc->caps[used * 2]);
+                cap_group(fc, groups, used, n);
+                used += n;
+                groups++;
+            }
         }
-        fc->vis_bound[0] = c.x;
-        fc->vis_bound[1] = c.y;
-        fc->vis_bound[2] = c.z;
-        fc->vis_bound[3] = r;
+        fc->counts[1] = (float)groups;
     }
+}
+
+/*
+ * The screen rectangle round a figure's bounding sphere (the corners of its
+ * box), a little wide, into box; false if none of it is on screen.
+ */
+static bool figure_box(const world* w, const float bound[4], float width, float height, float box[4])
+{
+    float f;
+    float cx;
+    float cy;
+    float x0 = 1e9f;
+    float y0 = 1e9f;
+    float x1 = -1e9f;
+    float y1 = -1e9f;
+    bool behind = false;
+    int i;
+
+    world_lens(w, width, height, &f, &cx, &cy);
+    for (i = 0; i < 8; i++)
+    {
+        float r = bound[3];
+        vec3 c = v3(bound[0] + ((i & 1) ? r : -r), bound[1] + ((i & 2) ? r : -r), bound[2] + ((i & 4) ? r : -r));
+        float z = CAM_Z - c.z;
+        if (z < 0.05f)
+        {
+            behind = true;
+        }
+        else
+        {
+            float px = cx + f * (c.x - CAM_X) / z;
+            float py = cy - f * (c.y - CAM_Y) / z;
+            x0 = fminf(x0, px);
+            x1 = fmaxf(x1, px);
+            y0 = fminf(y0, py);
+            y1 = fmaxf(y1, py);
+        }
+    }
+    if (behind)
+    {
+        x0 = 0.0f;
+        y0 = 0.0f;
+        x1 = width;
+        y1 = height;
+    }
+    x0 = clampf(floorf(x0) - 2.0f, 0.0f, width);
+    y0 = clampf(floorf(y0) - 2.0f, 0.0f, height);
+    x1 = clampf(ceilf(x1) + 2.0f, 0.0f, width);
+    y1 = clampf(ceilf(y1) + 2.0f, 0.0f, height);
+    box[0] = x0;
+    box[1] = y0;
+    box[2] = x1;
+    box[3] = y1;
+    return x1 > x0 + 0.5f && y1 > y0 + 0.5f;
 }
 
 void world_char_draw(const world* w, char_draw* cd, gpu_prim* prims, float width, float height)
 {
+    int i;
+
     memset(cd, 0, sizeof(*cd));
     cd->prims = prims;
     if (w->vis.active && w->vis.look.model != nullptr)
@@ -1872,57 +2080,25 @@ void world_char_draw(const world* w, char_draw* cd, gpu_prim* prims, float width
     }
     if (w->vis.active)
     {
-        float f;
-        float cx;
-        float cy;
-        float x0 = 1e9f;
-        float y0 = 1e9f;
-        float x1 = -1e9f;
-        float y1 = -1e9f;
-        bool behind = false;
         int group_count = 0;
-        int i;
-        world_lens(w, width, height, &f, &cx, &cy);
         cd->prim_count = visitor_build_prims(&w->vis, prims, MAX_PRIMS, cd->cc.groups, cd->cc.ranges, &group_count, cd->cc.bound);
         cd->cc.info[0] = (float)cd->prim_count;
         cd->cc.info[1] = (float)group_count;
-
-        // Screen rectangle of the bounding sphere's box.
-        for (i = 0; i < 8; i++)
+        cd->visible = figure_box(w, cd->cc.bound, width, height, cd->cc.box) && cd->prim_count > 0;
+    }
+    // Each dog a figure of its own, its primitives after those before it.
+    for (i = 0; w->dogs.active && i < DOG_COUNT && cd->dog_count < DRAW_MAX_DOGS; i++)
+    {
+        char_constants* cc = &cd->dog_cc[cd->dog_count];
+        int group_count = 0;
+        int n = dog_build_prims(&w->dogs.dogs[i], prims, cd->prim_count, MAX_PRIMS, cc->groups, cc->ranges, &group_count, cc->bound);
+        cc->info[0] = (float)n;
+        cc->info[1] = (float)group_count;
+        if (n > 0 && figure_box(w, cc->bound, width, height, cc->box))
         {
-            float r = cd->cc.bound[3];
-            vec3 c = v3(cd->cc.bound[0] + ((i & 1) ? r : -r), cd->cc.bound[1] + ((i & 2) ? r : -r), cd->cc.bound[2] + ((i & 4) ? r : -r));
-            float z = CAM_Z - c.z;
-            if (z < 0.05f)
-            {
-                behind = true;
-            }
-            else
-            {
-                float px = cx + f * (c.x - CAM_X) / z;
-                float py = cy - f * (c.y - CAM_Y) / z;
-                x0 = fminf(x0, px);
-                x1 = fmaxf(x1, px);
-                y0 = fminf(y0, py);
-                y1 = fmaxf(y1, py);
-            }
+            cd->prim_count += n;
+            cd->dog_count++;
         }
-        if (behind)
-        {
-            x0 = 0.0f;
-            y0 = 0.0f;
-            x1 = width;
-            y1 = height;
-        }
-        x0 = clampf(floorf(x0) - 2.0f, 0.0f, width);
-        y0 = clampf(floorf(y0) - 2.0f, 0.0f, height);
-        x1 = clampf(ceilf(x1) + 2.0f, 0.0f, width);
-        y1 = clampf(ceilf(y1) + 2.0f, 0.0f, height);
-        cd->cc.box[0] = x0;
-        cd->cc.box[1] = y0;
-        cd->cc.box[2] = x1;
-        cd->cc.box[3] = y1;
-        cd->visible = (x1 > x0 + 0.5f && y1 > y0 + 0.5f && cd->prim_count > 0);
     }
 }
 

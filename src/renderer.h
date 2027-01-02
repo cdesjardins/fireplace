@@ -45,7 +45,6 @@ struct frame_constants
     float coal[4];
     float counts[4];
     float light[4];
-    float vis_bound[4];
     float sun[4];
     float moon[4];
     float sky[4];
@@ -54,6 +53,7 @@ struct frame_constants
     float stones[RING_STONES * 3][4];
     float logs[MAX_LOGS * 3][4];
     float caps[MAX_CAPS * 2][4];
+    float cap_groups[MAX_CAP_GROUPS * 2][4];
     float occ[MAX_OCCLUDERS * 2][4];
 };
 
@@ -114,12 +114,16 @@ struct avatar_draw
     const avatar_pose* pose;
 };
 
+#define DRAW_MAX_DOGS 2
+
 struct char_draw
 {
     bool visible;                // the distance-primitive pass (stand-in figure, carried logs, hats)
     char_constants cc;
     const gpu_prim* prims;
-    int prim_count;
+    int prim_count;              // all of them: the visitor's, then the dogs'
+    int dog_count;               // the dogs on screen, each its own figure in prims
+    char_constants dog_cc[DRAW_MAX_DOGS];
     avatar_draw avatar;
     const avatar_model* preload_model;   // the next visitor, to load before they arrive
     const char* preload_variant;
@@ -359,6 +363,8 @@ struct renderer
     int prop_place_count;
     float prop_occ[MAX_OCCLUDERS * 2][4];   // the placed props' shadow proxies, in the world
     int prop_occ_count;
+    float prop_feet[PROP_MAX_PLACES][5];    // the solid props' footprints: x0, z0, x1, z1, radius
+    int prop_foot_count;
     float props_load_ms;
     int props_missing;
     bool props_hidden;                   // leave them out (the bench's props=0)
@@ -415,6 +421,12 @@ bool room_textures_init(renderer* r);
 bool props_init(renderer* r);
 /* Lay the loaded props out on the shore, a layout of their own for each seed. */
 void props_lay_out(renderer* r, uint64_t seed);
+/*
+ * Where the solid props stand on the ground, for the dogs to walk round:
+ * each a capsule {x0, z0, x1, z1, radius}, up to max. Ferns and dry
+ * branches are walked through. Returns how many.
+ */
+int props_footprints(const renderer* r, float out[][5], int max);
 /* Add the placed props' shadow proxies to the frame's constants. */
 void props_occluders(const renderer* r, frame_constants* fc);
 /* Draw the props into the bound HDR target and depth buffer. lights are the scene's SRVs 0..2. */

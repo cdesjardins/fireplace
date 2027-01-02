@@ -820,13 +820,35 @@ void props_lay_out(renderer* r, uint64_t seed)
 
     r->prop_place_count = 0;
     r->prop_occ_count = 0;
+    r->prop_foot_count = 0;
     for (i = 0; i < plan.count; i++)
     {
-        place_spot(r, &plan.spots[i], i);
+        const prop_spot* s = &plan.spots[i];
+        place_spot(r, s, i);
+        if (s->prop != PROP_FERNS && s->prop != PROP_BRANCHES)
+        {
+            const footprint* f = &plan.feet[i];
+            float* out = r->prop_feet[r->prop_foot_count];
+            out[0] = f->ax;
+            out[1] = f->az;
+            out[2] = f->bx;
+            out[3] = f->bz;
+            // A spruce's footprint is its low branches' reach: the trunk is much less.
+            out[4] = (s->prop == PROP_SPRUCE) ? 0.5f * f->r : f->r;
+            r->prop_foot_count++;
+        }
     }
     snprintf(msg, sizeof(msg), "Fireplace: props laid out: %d placed, %d shadow proxies\n", r->prop_place_count,
              r->prop_occ_count);
     OutputDebugStringA(msg);
+}
+
+int props_footprints(const renderer* r, float out[][5], int max)
+{
+    int n = (r->prop_foot_count < max) ? r->prop_foot_count : max;
+
+    memcpy(out, r->prop_feet, sizeof(float) * 5 * (size_t)n);
+    return n;
 }
 
 void props_occluders(const renderer* r, frame_constants* fc)

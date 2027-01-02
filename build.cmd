@@ -50,7 +50,7 @@ rc /nologo /i "%ROOT%res" /i "%ROOT%assets" /fo "%OUT%\fireplace.res" "%ROOT%res
 echo Compiling program...
 cl /nologo /O2 /MT /W4 /EHsc /std:c++17 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
     /I"%OUT%" /I"%ROOT%res" /I"%ROOT%src" /Fo"%OUT%\\" /Fe"%OUT%\Fireplace.exe" ^
-    "%ROOT%src\main.cpp" "%ROOT%src\renderer.cpp" "%ROOT%src\world.cpp" "%ROOT%src\character.cpp" ^
+    "%ROOT%src\main.cpp" "%ROOT%src\renderer.cpp" "%ROOT%src\world.cpp" "%ROOT%src\character.cpp" "%ROOT%src\dog.cpp" ^
     "%ROOT%src\settings.cpp" "%ROOT%src\avatar.cpp" "%ROOT%src\render_avatar.cpp" ^
     "%ROOT%src\render_room.cpp" "%ROOT%src\render_props.cpp" "%ROOT%src\pak.cpp" ^
     "%OUT%\fireplace.res" ^

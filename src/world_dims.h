@@ -105,11 +105,12 @@
 
 /* Limits shared with the shaders' constant buffers. */
 #define MAX_LOGS 16
-#define MAX_CAPS 14                /* the visitor's shadow proxies: body, limbs, feet, carried logs */
+#define MAX_CAPS 26                /* the figures' shadow proxies: the visitor's 14, two dogs' 6 each */
+#define MAX_CAP_GROUPS 3           /* the figures casting them: the visitor and two dogs */
 #define MAX_OCCLUDERS 40           /* the props' shadow proxies */
 #define MAX_METEORS 2
 #define MAX_EMITTERS 32
-#define MAX_PRIMS 80
+#define MAX_PRIMS 160              /* a visitor's 80 and the dogs' 2 x 32 */
 #define MAX_GROUPS 8
 #define MAX_PARTICLES 1024
 #define AVATAR_MAX_BONES 96

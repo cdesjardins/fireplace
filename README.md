@@ -20,6 +20,12 @@ A campfire screensaver for Windows, made for a 5120x1440 super-ultrawide monitor
   - Most of them do something silly first: scratch, fart (the fire flares up), warm their backside, stretch or blow you a kiss.
   - Some come right up to the screen, peer out at you with a puzzled look, and tap on the glass.
   - The visitors are a man in his briefs, a man in a vest and shorts, a lumberjack and a grandpa in a tweed jacket. There are also three women, two in lingerie (red or black) and one in a vest top and shorts.
+- **Little dogs** come by at night, every 8 to 25 minutes while it is dark (see [The dogs](#the-dogs)).
+  - Two of them trot in from either side and nose about the ground, the props and the ring of stones.
+  - They notice each other, touch noses and circle to sniff each other's rear. Then one mounts the other and humps away. The one underneath looks round at it, then out at you, with a look. Then it gets off and they scurry off.
+  - With the cheeky gags off they play instead: a play bow, then a run.
+  - Night only, so mostly you see their shapes, rimmed by the firelight, against the lake. They run off if a visitor comes.
+  - The breeds are a terrier, a dachshund, a chihuahua, a corgi, a pug and a beagle, in black, dark brown, charcoal, brindle or tan.
 - **Day and night** follow each other at the pace you choose: a whole day in 10 minutes, 30 minutes, an hour (the default) or 2 hours, or 24 hours in step with the clock. It always starts at the time on the clock.
   - By day the sun crosses the sky, the sky is lit by real atmospheric scattering, and the lake mirrors the far shore and glitters in the sun.
   - In the morning the sun comes up over the forest behind the camp and lights the shore from behind you.
@@ -75,6 +81,20 @@ At run time:
 - A model is loaded on a background thread.
   - The next visitor is chosen five seconds before they are due, so the load (about a tenth of a second) is finished before they walk in.
   - The two most recent models stay loaded.
+
+## The dogs
+
+The dogs are made in `src\dog.cpp`, with no models or textures.
+
+- Each dog is about thirty distance primitives (ellipsoids and tapered capsules), drawn by the same ray-marched pass as the visitors' stand-in figures (`shaders\character.hlsl`). The breed sets the proportions: height, length, how much of it is leg, head, muzzle, ears (pricked or floppy) and tail.
+- The coats are real albedos, black to tan. Fur scatters the firelight behind it forward round the outline that faces the fire. That rim falls off with the distance from the fire, as its light does, and at night it is most of what shows of a dog.
+- The legs step for real. Each paw stays where it was put down until its turn in the gait (walk, trot or gallop) comes round, and swings in time with the gait. The legs reach the paws by two-bone inverse kinematics, softened near full stretch so a knee does not snap straight.
+- The head looks where the dog is going, sniffs at the ground and the props with a twitch of the nose, and turns to the other dog. The ears swing with the head and the tail wags with the mood.
+- They find a way round the ring of stones, the props and any log lying out of the fire, and round each other.
+- The meeting is beside the fire, a little behind it, so the fire lights them. The dog being mounted faces the way with room behind it and a short way round for the other.
+- They run off along lanes that stay clear of the props, each on its own lane.
+- Each dog casts six shadow capsules, in the fire's light, the sun's and the moon's.
+- The dogs have their own random stream. Whether they come or not, the fire and the visitors play out the same for a seed.
 
 ## The lakeshore
 
@@ -144,7 +164,7 @@ Do one of the following:
 | Frame rate | 60 fps, 120 fps or the monitor's refresh rate |
 | Visitors | About every hour (the default), 30, 15, 5 or 2 minutes |
 | A day and a night take | 10 minutes, 30 minutes, 1 hour (the default), 2 hours, or 24 hours with the clock |
-| Cheeky gags | The farting and scratching. Off leaves the polite gags only |
+| Cheeky gags | The farting and scratching, and the dogs humping. Off leaves the polite gags only, and the dogs play |
 
 The settings are stored in the registry under `HKEY_CURRENT_USER\Software\Fireplace`.
 
@@ -160,6 +180,7 @@ In the window version (run `Fireplace.exe`, or `Fireplace.scr /w`):
 | Key | Action |
 |---|---|
 | Space | Call a visitor now |
+| D | Call the dogs now (at night only) |
 | F11 | Switch between full screen and a window |
 | Esc | Quit |
 
@@ -196,6 +217,9 @@ Useful keys:
 - `view=close` or `view=wide` holds the camera on the fire or on the whole shore. By default it follows the visits.
 - `props=0` leaves out the props, to time them.
 - `stray=x,z[,yaw]` drops a cold log on the ground there at the start, for the next visitor to fetch (up to three).
+- `dogs=<seconds>` calls the dogs at that time, whatever the time of day: `tod=14` shows them in daylight. Otherwise they do not come in these runs.
+  - `breeds=a,b` picks them: terrier, dachshund, chihuahua, corgi, pug or beagle.
+  - With `/bench`, there is no visitor (one would send them off), and the frames are timed 25 seconds after the dogs are called.
 
 `/bench` also times each part of the frame on the GPU, in a separate run of 120 frames, and prints the split on a second line.
 
@@ -221,6 +245,8 @@ The whole shore at noon takes 4.9 ms without the props. The props' own pass is d
 At the default 60 fps (16.7 ms a frame) the GPU is idle about a third of the time. The ray-traced scene takes 3.5 to 6 ms of a frame and the props 4 to 6 ms. The scene is cheapest in the wide view, where more of the screen is sky. Daytime is about the same as night.
 
 Decoding the textures at start-up takes about 150 ms, and the props' about 250 ms.
+
+The dogs add about 1 ms to a night frame close on the fire: 11.0 ms against 10.0 ms with the props, their own pass 0.6 ms.
 
 Loading a visitor's model takes 90–120 ms on a background thread. In the bench, the slowest frame during a load (about 16 ms, an occasional scheduling hiccup) was no slower than the slowest frame with the model already loaded.
 

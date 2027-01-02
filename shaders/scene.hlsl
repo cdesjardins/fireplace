@@ -1844,7 +1844,7 @@ float3 water_color(float3 ro, float3 rd, float3 p, float px)
         float3 albedo = m.albedo * 0.7 * lerp(1.0, 0.35, saturate(depth * 0.6));
         float3 diffuse;
         float3 spec;
-        scene_lighting(gb.p, UP, v, 0.0, 8.0, m.ao, CAST_VISITOR, diffuse, spec);
+        scene_lighting(gb.p, UP, v, 0.0, 8.0, m.ao, CAST_FIGURES, diffuse, spec);
         under = albedo * diffuse * exp(-sigma * depth);
     }
     under = under * tr + scatter_col * (1.0 - tr);
@@ -1925,7 +1925,7 @@ float3 shade_near(float3 ro, float3 rd, hit_t h)
         surf s = ground_surface(g);
         float ao = (r2 < 2.0) ? pit_ao(p, h.n) : 1.0;
         float sky_vis = key_shadow(p + h.n * 0.005, key);
-        ao *= prop_ao(p, h.n) * visitor_ao(p, h.n);
+        ao *= prop_ao(p, h.n) * figures_ao(p, h.n);
         outdoor_lighting(p, s.n, v, 0.0, s.gloss, ao, sky_vis, CAST_ALL, diffuse, spec);
         col = s.albedo * diffuse + spec * s.spec + s.emit;
     }

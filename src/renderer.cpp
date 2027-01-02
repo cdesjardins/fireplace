@@ -745,7 +745,8 @@ void renderer_draw(renderer* r, render_output* o, const frame_constants* fc, con
     ctx->PSSetShaderResources(5, 2, null_srv);
 
     // 3. The visitor: the 3D person, then what is drawn with distance
-    // primitives (the carried logs, a hat, or the stand-in figure).
+    // primitives (the carried logs, a hat, or the stand-in figure). Then the
+    // dogs, if any, each a figure of its own in the same primitives.
     if (cd != nullptr && cd->preload_model != nullptr)
     {
         avatar_renderer_preload(r, cd->preload_model, cd->preload_variant);
@@ -756,26 +757,34 @@ void renderer_draw(renderer* r, render_output* o, const frame_constants* fc, con
         ctx->PSSetShaderResources(0, 5, null_srv);
         ctx->PSSetShaderResources(5, 2, null_srv);
     }
-    if (cd != nullptr && cd->visible && cd->prim_count > 0)
+    if (cd != nullptr && (cd->visible || cd->dog_count > 0) && cd->prim_count > 0)
     {
         D3D11_MAPPED_SUBRESOURCE mapped;
+        ID3D11Buffer* cbs[2] = { r->cb_frame.Get(), r->cb_char.Get() };
         count = (cd->prim_count < MAX_PRIMS) ? cd->prim_count : MAX_PRIMS;
         if (SUCCEEDED(ctx->Map(r->prims.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
         {
             memcpy(mapped.pData, cd->prims, sizeof(gpu_prim) * (size_t)count);
             ctx->Unmap(r->prims.Get(), 0);
         }
-        write_buffer(ctx, r->cb_char.Get(), &cd->cc, sizeof(cd->cc));
         ctx->OMSetBlendState(r->blend_premul.Get(), nullptr, 0xffffffff);
         ctx->OMSetDepthStencilState(r->depth_less.Get(), 0);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         ctx->VSSetShader(r->vs_char.Get(), nullptr, 0);
         ctx->PSSetShader(r->ps_char.Get(), nullptr, 0);
-        ID3D11Buffer* cbs[2] = { r->cb_frame.Get(), r->cb_char.Get() };
         ctx->VSSetConstantBuffers(0, 2, cbs);
         ctx->PSSetConstantBuffers(0, 2, cbs);
         ctx->PSSetShaderResources(0, 4, scene_srv);
-        ctx->Draw(4, 0);
+        if (cd->visible)
+        {
+            write_buffer(ctx, r->cb_char.Get(), &cd->cc, sizeof(cd->cc));
+            ctx->Draw(4, 0);
+        }
+        for (i = 0; i < cd->dog_count && i < DRAW_MAX_DOGS; i++)
+        {
+            write_buffer(ctx, r->cb_char.Get(), &cd->dog_cc[i], sizeof(cd->dog_cc[i]));
+            ctx->Draw(4, 0);
+        }
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
 

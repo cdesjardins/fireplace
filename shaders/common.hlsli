@@ -13,9 +13,8 @@ cbuffer frame_constants : register(b0)
     float4 g_proj;       // x = focal length (px), y = principal point x, z = principal point y
     float4 g_cam;        // xyz = camera position
     float4 g_coal;       // x = coal bed amount, y = coal glow, z = ember glow on logs, w = flare
-    float4 g_counts;     // x = log count, y = shadow capsule count, z = seed of this run, w = prop proxy count
+    float4 g_counts;     // x = log count, y = figures casting shadows, z = seed of this run, w = prop proxy count
     float4 g_light;      // x = fire light gain, y = fire bounce gain, z = daylight gain, w = water ripple strength
-    float4 g_vis_bound;  // sphere round the visitor's shadow capsules: xyz = centre, w = radius
     float4 g_sun;        // xyz = direction to the sun, w = sine of its elevation
     float4 g_moon;       // xyz = direction to the moon, w = lit fraction of its disc
     float4 g_sky;        // x = time of day (0..1 from midnight), y = how much of the night sky shows, z = day number,
@@ -25,7 +24,9 @@ cbuffer frame_constants : register(b0)
     float4 g_stones[RING_STONES * 3];   // [0] = centre, top; [1] = along the ring (xz), out (xz); [2] = half-sizes, blockiness
     float4 g_logs[MAX_LOGS * 3];   // [0] = end a, radius; [1] = end b, charring; [2] = heat, seed,
                                    // species + 4 * cut (world_dims.h), radius when placed
-    float4 g_caps[MAX_CAPS * 2];   // visitor shadow proxies: [0] = a, radius a; [1] = b, radius b
+    float4 g_caps[MAX_CAPS * 2];   // the figures' shadow proxies: [0] = a, radius a; [1] = b, radius b
+    float4 g_cap_groups[MAX_CAP_GROUPS * 2];   // per figure: [0] = sphere round its capsules (centre, radius);
+                                               // [1].x = its first capsule, .y = how many
     float4 g_occ[MAX_OCCLUDERS * 2];   // the props' shadow proxies: [0] = a, radius; [1] = b, opacity
 };
 

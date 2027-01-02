@@ -1,8 +1,8 @@
 /*
  * The world: the logs and how they burn, settle and fall, the coal bed,
- * sparks and puffs, the visitors who come by to feed the fire, and the
- * turning of the day and the night sky (the sun, the moon, the stars and
- * shooting stars).
+ * sparks and puffs, the visitors who come by to feed the fire, the little
+ * dogs that come by at night, and the turning of the day and the night sky
+ * (the sun, the moon, the stars and shooting stars).
  *
  * Everything here runs on the CPU at a fixed step (WORLD_DT), deterministic
  * for a given seed, so /render can replay a moment exactly. Each step it
@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include "character.h"
+#include "dog.h"
 #include "mathx.h"
 #include "renderer.h"
 
@@ -162,6 +163,11 @@ struct world
     int part_count;
     float spark_accum;
 
+    dog_scene dogs;
+    rng_state dog_rng;        // the dogs' own, so the rest plays out the same whether they come or not
+    double next_dogs;         // when the dogs may next come, if it is dark and nobody is about
+    dog_obstacle props[DOG_MAX_OBSTACLES];    // what stands on the shore, for the dogs to walk round
+    int prop_count;
 };
 
 /* Default tuning of the fire. */
@@ -210,11 +216,30 @@ void world_sim_constants(const world* w, sim_constants* sc);
 /* Per-frame shader constants for an output of the given size. */
 void world_frame_constants(const world* w, frame_constants* fc, float width, float height);
 
-/* The visitor's primitives and screen rectangle; cd->visible is false when nobody is in view. */
+/*
+ * The figures to draw: the visitor (cd->visible is false when nobody is in
+ * view) and the dogs, each with its primitives and screen rectangle.
+ */
 void world_char_draw(const world* w, char_draw* cd, gpu_prim* prims, float width, float height);
 
 /* Particles for the GPU, sparks first, then puffs and hearts far to near. */
 int world_particles(const world* w, gpu_particle* out, int max);
+
+/*
+ * The shore's props, for the dogs to walk round: each a capsule on the
+ * ground from (x0, z0) to (x1, z1) of radius r, as {x0, z0, x1, z1, r}.
+ */
+void world_set_props(world* w, const float feet[][5], int count);
+
+/*
+ * Call the dogs now, whatever the time of day, unless they are about
+ * already or a visitor is. breed < 0 picks at random (dog_breed). True if
+ * they are on their way.
+ */
+bool world_call_dogs(world* w, int breed_a, int breed_b);
+
+/* Whether it is night: dark enough for the dogs. */
+bool world_dark(const world* w);
 
 
 /*

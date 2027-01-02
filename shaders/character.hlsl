@@ -1,12 +1,14 @@
 /*
- * Fireplace - the visitors.
+ * Fireplace - the figures drawn with distance primitives: what a visitor
+ * carries (or a stand-in visitor), and the dogs at night.
  *
- * A visitor is a list of signed-distance primitives (tapered capsules,
+ * A figure is a list of signed-distance primitives (tapered capsules,
  * ellipsoids and cylinders) that the CPU poses every frame: body, face,
- * hair, clothes and any logs they carry. This pass draws a quad over the
- * figure's screen rectangle and sphere-traces the smooth union of the
- * primitives, skipping groups (head, torso, each limb) whose bounding sphere
- * is further away than what has been found so far.
+ * hair, clothes and any logs they carry, or a dog's body, head and legs.
+ * This pass draws a quad over the figure's screen rectangle and
+ * sphere-traces the smooth union of the primitives, skipping groups (head,
+ * torso, each limb) whose bounding sphere is further away than what has
+ * been found so far. Each figure is its own draw, over its own rectangle.
  *
  * They are lit by the same lights as the scene, with softer wrap
  * lighting on skin, a rim light from the flames behind them and SDF ambient
@@ -53,6 +55,7 @@ cbuffer char_constants : register(b1)
 #define MAT_LIPS 8
 #define MAT_LEATHER 9
 #define MAT_METAL 10
+#define MAT_FUR 11
 
 struct vs_out
 {
@@ -446,6 +449,13 @@ float3 shade(float3 p, float3 rd, float t)
     {
         spec_k = 0.0;
     }
+    else if (mat == MAT_FUR)
+    {
+        // Short fur: a soft terminator and almost no sheen.
+        wrap = 0.35;
+        gloss = 8.0;
+        spec_k = 0.03;
+    }
 
     float3 diffuse;
     float3 spec;
@@ -459,6 +469,16 @@ float3 shade(float3 p, float3 rd, float t)
     {
         // A touch of warm subsurface glow where the fire shines through thin skin.
         rim *= float3(1.2, 0.8, 0.6);
+    }
+    else if (mat == MAT_FUR)
+    {
+        // Fur scatters the firelight behind it forward, all round the outline
+        // that faces the fire: at night that rim is most of a dog. It falls
+        // off with the distance from the fire as its light does.
+        float2 o = p.xz - float2(PIT_X, PIT_Z);
+        float reach = 1.0 / (1.0 + 0.25 * dot(o, o));
+        rim = fire_total() * g_light.x * 0.10 * pow(1.0 - saturate(dot(n, v)), 2.0) * saturate(dot(n, to_fire) + 0.6) *
+              (8.0 * reach);
     }
 
     float3 col = albedo * diffuse * ao + spec * spec_k * ao + rim * (albedo * 0.7 + 0.08);

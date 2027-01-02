@@ -13,10 +13,10 @@
  * and every occluder near the ray covers some fraction of the disc as seen
  * from the point, worked out analytically (no noise, no accumulation). The
  * occluders are the ring of stones, as a wall round the pit as high as the
- * stones, the visitor, and the props' proxies (capsules standing in for a
- * stump, a rock, a spruce's crown). The visitor and the props shade the
- * sun and the moon the same way, and the props darken the sky over the
- * ground beside them.
+ * stones, the figures (the visitor, the dogs) and the props' proxies
+ * (capsules standing in for a stump, a rock, a spruce's crown). The
+ * figures and the props shade the sun and the moon the same way, and the
+ * props darken the sky over the ground beside them.
  */
 #ifndef LIGHTING_HLSLI
 #define LIGHTING_HLSLI
@@ -34,8 +34,8 @@ static const float SKY_LIGHT_SPREAD = 0.02;
 static const float3 FIRE_CENTRE = float3(PIT_X, 0.3, PIT_Z);
 static const float FIRE_CENTRE_RADIUS = 0.3;
 
-// Who casts shadows on what is being lit: the visitor, the props, or both.
-static const int CAST_VISITOR = 1;
+// Who casts shadows on what is being lit: the figures (visitor, dogs), the props, or both.
+static const int CAST_FIGURES = 1;
 static const int CAST_PROPS = 2;
 static const int CAST_ALL = 3;
 
@@ -223,21 +223,32 @@ float pit_visibility(float3 p, float3 lp, float lr)
     return vis;
 }
 
-/* The visitor's shadow on p from a light along dir, len away, of radius lr. */
-float visitor_block(float3 p, float3 dir, float len, float lr)
+/*
+ * The figures' shadow on p from a light along dir, len away, of radius lr.
+ * Each figure's capsules are tried only if the ray passes near its sphere.
+ */
+float figures_block(float3 p, float3 dir, float len, float lr)
 {
     float vis = 1.0;
+    int figures = (int)g_counts.y;
+    int g;
 
-    if (g_counts.y > 0.5 && ray_near(p, dir, len, lr, g_vis_bound.xyz, g_vis_bound.w))
+    [loop]
+    for (g = 0; g < figures; g++)
     {
-        int count = (int)g_counts.y;
-        int i;
-        [loop]
-        for (i = 0; i < count; i++)
+        float4 sph = g_cap_groups[g * 2];
+        if (ray_near(p, dir, len, lr, sph.xyz, sph.w))
         {
-            float4 a = g_caps[i * 2];
-            float4 b = g_caps[i * 2 + 1];
-            vis *= 1.0 - capsule_block(p, dir, len, lr, a.xyz, b.xyz, (a.w + b.w) * 0.5);
+            int first = (int)g_cap_groups[g * 2 + 1].x;
+            int end = first + (int)g_cap_groups[g * 2 + 1].y;
+            int i;
+            [loop]
+            for (i = first; i < end; i++)
+            {
+                float4 a = g_caps[i * 2];
+                float4 b = g_caps[i * 2 + 1];
+                vis *= 1.0 - capsule_block(p, dir, len, lr, a.xyz, b.xyz, (a.w + b.w) * 0.5);
+            }
         }
     }
     return vis;
@@ -293,58 +304,66 @@ float prop_ao(float3 p, float3 n)
 }
 
 /*
- * How much of the sky the visitor leaves open to p, facing n, as prop_ao
- * works it out for the props. Next to a foot that is a dark rim of contact
- * shadow, which more than anything shows the foot standing on the ground.
+ * How much of the sky the figures leave open to p, facing n, as prop_ao
+ * works it out for the props. Next to a foot or a paw that is a dark rim of
+ * contact shadow, which more than anything shows it standing on the ground.
  */
-float visitor_ao(float3 p, float3 n)
+float figures_ao(float3 p, float3 n)
 {
     float ao = 1.0;
-    float3 o = p - g_vis_bound.xyz;
-    float reach = g_vis_bound.w + 0.3;
+    int figures = (int)g_counts.y;
+    int g;
 
-    if (g_counts.y > 0.5 && dot(o, o) < reach * reach)
+    [loop]
+    for (g = 0; g < figures; g++)
     {
-        int count = (int)g_counts.y;
-        int i;
-        [loop]
-        for (i = 0; i < count; i++)
+        float4 sph = g_cap_groups[g * 2];
+        float3 o = p - sph.xyz;
+        float reach = sph.w + 0.3;
+        if (dot(o, o) < reach * reach)
         {
-            float4 a = g_caps[i * 2];
-            float4 b = g_caps[i * 2 + 1];
-            float3 ba = b.xyz - a.xyz;
-            float s = saturate(dot(p - a.xyz, ba) / max(dot(ba, ba), 1e-6));
-            float r = lerp(a.w, b.w, s);
-            float3 d = a.xyz + ba * s - p;
-            float dist2 = max(dot(d, d), 1e-4);
-            float facing = saturate(0.25 + 0.75 * dot(n, d) * rsqrt(dist2));
-            ao *= 1.0 - saturate(r * r / dist2) * facing;
+            int first = (int)g_cap_groups[g * 2 + 1].x;
+            int end = first + (int)g_cap_groups[g * 2 + 1].y;
+            int i;
+            [loop]
+            for (i = first; i < end; i++)
+            {
+                float4 a = g_caps[i * 2];
+                float4 b = g_caps[i * 2 + 1];
+                float3 ba = b.xyz - a.xyz;
+                float s = saturate(dot(p - a.xyz, ba) / max(dot(ba, ba), 1e-6));
+                float r = lerp(a.w, b.w, s);
+                float3 d = a.xyz + ba * s - p;
+                float dist2 = max(dot(d, d), 1e-4);
+                float facing = saturate(0.25 + 0.75 * dot(n, d) * rsqrt(dist2));
+                ao *= 1.0 - saturate(r * r / dist2) * facing;
+            }
         }
     }
     return ao;
 }
 
 /*
- * Visibility from p of the fire light at lp. casters: let the visitor's
- * capsules cast a shadow (not when shading the visitor themself). The
- * props' shadow from the fire comes from outdoor_lighting.
+ * Visibility from p of the fire light at lp. casters: let the figures'
+ * capsules cast a shadow (not when shading a figure itself). The props'
+ * shadow from the fire comes from outdoor_lighting.
  */
 float fire_visibility(float3 p, float3 lp, int casters)
 {
     float lr = FIRE_LIGHT_RADIUS;
     float vis = pit_visibility(p, lp, lr);
 
-    if ((casters & CAST_VISITOR) != 0 && vis > 0.002)
+    if ((casters & CAST_FIGURES) != 0 && vis > 0.002)
     {
         float3 d = lp - p;
         float len = length(d);
-        vis *= visitor_block(p, d / len, len, lr);
+        vis *= figures_block(p, d / len, len, lr);
     }
     return vis;
 }
 
 /*
- * The visitor's and the props' shadows from the sun or the moon, in
+ * The figures' and the props' shadows from the sun or the moon, in
  * direction l. A spruce's crown stands high: its shadow rays run far.
  */
 float sky_light_visibility(float3 p, float3 l, int casters)
@@ -353,9 +372,9 @@ float sky_light_visibility(float3 p, float3 l, int casters)
 
     if (l.y > 0.0)
     {
-        if ((casters & CAST_VISITOR) != 0)
+        if ((casters & CAST_FIGURES) != 0)
         {
-            vis = visitor_block(p, l, 30.0, 30.0 * SKY_LIGHT_SPREAD);
+            vis = figures_block(p, l, 30.0, 30.0 * SKY_LIGHT_SPREAD);
         }
         if ((casters & CAST_PROPS) != 0)
         {
@@ -436,8 +455,8 @@ void sky_lighting(float3 p, float3 n, float3 v, float wrap, float gloss, float a
  *   gloss         Blinn-Phong exponent for spec
  *   ao            ambient occlusion at p, for the bounce and the sky light
  *   sky_vis       shadows the caller has worked out for the sun and moon
- *   casters       CAST_VISITOR: the visitor casts shadows (not when shading
- *                 the visitor); CAST_PROPS: the props do
+ *   casters       CAST_FIGURES: the visitor and the dogs cast shadows (not
+ *                 when shading them); CAST_PROPS: the props do
  * diffuse is the irradiance to multiply the albedo with; spec is the
  * specular light (multiply by the specular strength).
  */

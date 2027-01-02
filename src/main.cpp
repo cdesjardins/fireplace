@@ -12,7 +12,8 @@
  *   (none)        settings dialog for the .scr, full-screen app for the .exe
  *
  * Extra arguments:
- *   /w            full-screen app: Esc quits, F11 toggles a window, Space calls a visitor
+ *   /w            full-screen app: Esc quits, F11 toggles a window, Space calls a visitor,
+ *                 D the dogs (at night)
  *   /render <file.png> <w> <h> <seconds> [key=value ...]
  *                 simulate from a fixed seed and write the frame at <seconds> to a PNG
  *   /sheet <file.png> <w> <h> <t0> <step> <cols> <rows> [key=value ...]
@@ -26,6 +27,8 @@
  *   tod=hours (time of day, by the sun) day=minutes (how long a day and a night take)
  *   moon=0..1 (its phase: 0 new, 0.5 full) meteor=seconds (a shooting star then)
  *   stray=x,z[,yaw] (a cold log lying there for the visitor to fetch; up to 3)
+ *   dogs=seconds (call the dogs then, whatever the time of day) breeds=a,b (terrier,
+ *   dachshund, chihuahua, corgi, pug, beagle)
  *   scale=0.25..1 cheeky=0|1 props=0|1 (0: leave out the props, to time them)
  *   and fire tuning: buoy vort turb burn heat smoke cool rad jet emit thick sdecay fdecay damp
  */
@@ -104,6 +107,15 @@ struct render_options
     int view;           // -1 = follow the visits, 0 = always close, 1 = always wide
     float strays[3][3]; // logs dropped on the ground at the start: x, z, yaw
     int stray_count;
+    double dogs;        // when to call the dogs, or < 0
+    int breeds[2];      // theirs, or -1 for any
+};
+
+/* What has happened yet in an off-screen run. */
+struct offline_flags
+{
+    bool visited;
+    bool dogs_called;
 };
 
 struct monitor_info
@@ -443,6 +455,24 @@ static void parse_keys(const launch_args* a, render_options* ro, fire_tuning* tu
             {
                 ro->dump = (v > 0.5f);
             }
+            else if (strcmp(key, "dogs") == 0)
+            {
+                ro->dogs = v;
+            }
+            else if (strcmp(key, "breeds") == 0)
+            {
+                char first[32];
+                const char* comma = strchr(text, ',');
+                size_t len = (comma != nullptr) ? (size_t)(comma - text) : strlen(text);
+                if (len >= sizeof(first))
+                {
+                    len = sizeof(first) - 1;
+                }
+                memcpy(first, text, len);
+                first[len] = '\0';
+                ro->breeds[0] = dog_breed_from_name(first);
+                ro->breeds[1] = (comma != nullptr) ? dog_breed_from_name(comma + 1) : -1;
+            }
             else if (strcmp(key, "stray") == 0 && ro->stray_count < 3)
             {
                 char* end = nullptr;
@@ -670,6 +700,15 @@ static void tick(bool gpu)
     }
 }
 
+/* Tell the world where the props stand (none if they are left out), for the dogs to walk round. */
+static void share_props(void)
+{
+    float feet[PROP_MAX_PLACES][5];
+    int n = props_footprints(&g_app.gfx, feet, PROP_MAX_PLACES);
+
+    world_set_props(&g_app.sim, feet, g_app.gfx.props_hidden ? 0 : n);
+}
+
 static void start_world(void)
 {
     world_config wc = config_from_settings(&g_app.cfg);
@@ -690,6 +729,7 @@ static void start_world(void)
     // The shore's trees, rocks and ferns, the far shore and the stars are
     // laid out from the same seed, so every start looks a little different.
     props_lay_out(&g_app.gfx, seed);
+    share_props();
     update_view();
 
     // Let the flames build up before the picture fades in.
@@ -861,6 +901,14 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             else if (g_app.mode == MODE_APP && wp == VK_SPACE)
             {
                 world_summon(&g_app.sim, -1, -1, -1);
+            }
+            else if (g_app.mode == MODE_APP && wp == 'D')
+            {
+                // The dogs come only after dark.
+                if (world_dark(&g_app.sim))
+                {
+                    world_call_dogs(&g_app.sim, -1, -1);
+                }
             }
             else
             {
@@ -1252,6 +1300,9 @@ static void default_render_options(render_options* ro)
     ro->cheeky = true;
     ro->view = -1;
     ro->props = true;
+    ro->dogs = -1.0;
+    ro->breeds[0] = -1;
+    ro->breeds[1] = -1;
 }
 
 /* Set up a deterministic world for the off-screen modes. */
@@ -1272,30 +1323,37 @@ static void start_offline(const launch_args* a, render_options* ro)
     day_time = fmod(ro->tod / 24.0, 1.0);
     world_init(&g_app.sim, &wc, ro->seed, ro->stage, day_time, world_moon_day(ro->moon, day_time));
     props_lay_out(&g_app.gfx, ro->seed);
+    share_props();
     for (i = 0; i < ro->stray_count; i++)
     {
         world_drop_log(&g_app.sim, ro->strays[i][0], ro->strays[i][1], ro->strays[i][2]);
     }
     g_app.sim.tune = tune;
     g_app.sim.view_force = ro->view;
-    // No scheduled visits unless asked for with due=<seconds>.
+    // No scheduled visits unless asked for with due=<seconds>, and the dogs only with dogs=<seconds>.
     g_app.sim.next_visit = (ro->due >= 0.0) ? ro->due : 1e12;
+    g_app.sim.next_dogs = 1e12;
     update_view();
     renderer_fire_reset(&g_app.gfx);
 }
 
 /* Advance the offline world to time t, running the fire simulation for the last stretch. */
-static void offline_advance_to(const render_options* ro, double t, bool* visited)
+static void offline_advance_to(const render_options* ro, double t, offline_flags* done)
 {
     double gpu_from = t - RENDER_GPU_SECONDS;
     int count = 0;
 
     while (g_app.sim.time + 0.5 * WORLD_DT < t)
     {
-        if (!*visited && ro->visit >= 0.0 && g_app.sim.time >= ro->visit)
+        if (!done->visited && ro->visit >= 0.0 && g_app.sim.time >= ro->visit)
         {
             world_summon(&g_app.sim, ro->who, ro->gag, ro->side);
-            *visited = true;
+            done->visited = true;
+        }
+        if (!done->dogs_called && ro->dogs >= 0.0 && g_app.sim.time >= ro->dogs)
+        {
+            world_call_dogs(&g_app.sim, ro->breeds[0], ro->breeds[1]);
+            done->dogs_called = true;
         }
         if (ro->meteor >= 0.0 && g_app.sim.time <= ro->meteor && g_app.sim.time + WORLD_DT > ro->meteor)
         {
@@ -1316,7 +1374,7 @@ static int run_render(const launch_args* a)
     render_output* o = &g_app.outputs[0];
     render_options ro;
     unsigned char* pixels = nullptr;
-    bool visited = false;
+    offline_flags done = {};
     int exit_code = 1;
 
     if (renderer_init(&g_app.gfx))
@@ -1333,7 +1391,7 @@ static int run_render(const launch_args* a)
         {
             g_app.output_count = 1;
             start_offline(a, &ro);
-            offline_advance_to(&ro, a->seconds, &visited);
+            offline_advance_to(&ro, a->seconds, &done);
             if (ro.dump)
             {
                 wchar_t raw[MAX_PATH];
@@ -1363,7 +1421,7 @@ static int run_sheet(const launch_args* a)
     unsigned char* sheet = nullptr;
     UINT sw = a->width * (UINT)a->cols;
     UINT sh = a->height * (UINT)a->rows;
-    bool visited = false;
+    offline_flags done = {};
     bool ok = true;
     int exit_code = 1;
     int k;
@@ -1388,7 +1446,7 @@ static int run_sheet(const launch_args* a)
             {
                 int cx = k % a->cols;
                 int cy = k / a->cols;
-                offline_advance_to(&ro, a->seconds + a->step * k, &visited);
+                offline_advance_to(&ro, a->seconds + a->step * k, &done);
                 draw_output(o, 1.0f);
                 renderer_wait_idle(&g_app.gfx);
                 ok = output_read_pixels(&g_app.gfx, o, tile);
@@ -1419,7 +1477,7 @@ static int run_bench(const launch_args* a)
     double total;
     double worst = 0.0;
     int worst_at = 0;
-    bool visited = false;
+    offline_flags done = {};
     int i;
     int exit_code = 1;
 
@@ -1435,14 +1493,15 @@ static int run_bench(const launch_args* a)
         {
             g_app.output_count = 1;
             start_offline(a, &ro);
-            // A visit by default (after start_offline, which re-reads the keys).
-            if (ro.visit < 0.0 && ro.due < 0.0)
+            // A visit by default (after start_offline, which re-reads the
+            // keys), unless the dogs were asked for: a visitor sends them off.
+            if (ro.visit < 0.0 && ro.due < 0.0 && ro.dogs < 0.0)
             {
                 ro.visit = 0.0;
             }
             // Bring a visitor into view, then time whole frames: two world
             // ticks and fire steps (60 fps) plus the drawing.
-            offline_advance_to(&ro, 7.0, &visited);
+            offline_advance_to(&ro, (ro.dogs >= 0.0) ? ro.dogs + 25.0 : 7.0, &done);
             // The visitor's model loads in the background meanwhile: the
             // slowest of these frames shows whether that stalls anything.
             // Frame 0 is left out: the first frame drawn at all warms up
